@@ -20,7 +20,7 @@ USER node
 WORKDIR /app
 
 # Copy the application files (as node user)
-COPY --chown=node:node ./cc3-indexer .
+COPY --chown=node:node . .
 
 # Build the project (as node user)
 RUN yarn && yarn codegen && yarn build

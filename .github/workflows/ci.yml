@@ -1,0 +1,126 @@
+---
+name: CI
+
+"on":
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.ref }}-${{ github.workflow }}
+  cancel-in-progress: true
+
+permissions: read-all
+
+jobs:
+  checks:
+    name: ${{ matrix.command }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [lint, typecheck, check-format, build]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: yarn
+
+      - run: yarn install --frozen-lockfile
+      - run: yarn ${{ matrix.command }}
+
+  schema-types:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Int vs BigInt in schema.graphql
+        run: .github/scripts/check-schema-types.sh
+
+  docker-build:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the image
+        run: docker build -t attestcoin-indexer:ci .
+
+  # Starts a dev chain from the creditcoin3 node image pinned in .github/node-image, runs the
+  # indexer against it and fails on any ERROR in its logs. The full handler suite still runs in
+  # creditcoin3's ci.yml (cc3-indexer-testing) against the ref pinned there.
+  smoke:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: yarn
+
+      - name: Start a dev chain
+        run: |
+          NODE_IMAGE="gluwa/creditcoin3:$(cat .github/node-image)"
+          echo "Using $NODE_IMAGE"
+          mkdir -p /var/tmp/indexer-smoke
+          docker run -d --name cc3-node -p 9944:9944 --entrypoint /bin/creditcoin3-node "$NODE_IMAGE" \
+            --chain dev --validator --alice --pruning archive --sealing manual \
+            --unsafe-rpc-external --rpc-cors all
+          for _ in $(seq 1 60); do
+            curl --silent -H 'Content-Type: application/json' \
+              -d '{"id":1,"jsonrpc":"2.0","method":"system_health","params":[]}' \
+              http://127.0.0.1:9944 >/dev/null && break
+            sleep 2
+          done
+          .github/scripts/seal-blocks.sh 'http://127.0.0.1:9944' 1 >/var/tmp/indexer-smoke/seal-blocks.log 2>&1 &
+
+      - name: Start the indexer
+        run: |
+          yarn install --frozen-lockfile
+          GENESIS_HASH=$(curl --silent -H "Content-Type: application/json" \
+            -d '{"id": 1, "jsonrpc": "2.0", "method": "chain_getBlockHash", "params": [0] }' \
+            http://127.0.0.1:9944 | jq -r .result)
+          echo "ENDPOINT=ws://host.docker.internal:9944/" > .env
+          echo "CHAIN_ID=$GENESIS_HASH" >> .env
+          yarn build
+          docker compose pull
+          docker compose up -d
+
+      - name: Wait until the indexer has processed 20 blocks
+        run: |
+          for _ in $(seq 1 180); do
+            HEIGHT=$(curl --silent -H 'Content-Type: application/json' \
+              -d '{"query":"{ _metadata { lastProcessedHeight } }"}' \
+              http://127.0.0.1:3000 | jq -r '.data._metadata.lastProcessedHeight // 0' 2>/dev/null || echo 0)
+            [ "${HEIGHT:-0}" -ge 20 ] && break
+            sleep 1
+          done
+          echo "Processed up to block ${HEIGHT:-0}"
+          [ "${HEIGHT:-0}" -ge 20 ]
+
+      - name: Check indexer logs for errors
+        if: always()
+        run: |
+          docker compose logs --no-color > /var/tmp/indexer-smoke/indexer-compose.log
+          docker logs cc3-node > /var/tmp/indexer-smoke/creditcoin3-node.log 2>&1 || true
+          .github/scripts/check-logs-for-error.sh /var/tmp/indexer-smoke/indexer-compose.log
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: indexer-smoke-logs
+          path: /var/tmp/indexer-smoke/
+
+      - name: Stop everything
+        if: always()
+        continue-on-error: true
+        run: |
+          docker compose down
+          docker rm -f cc3-node
+          pkill -f seal-blocks.sh

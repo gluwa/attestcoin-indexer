@@ -1,4 +1,4 @@
-# cc3-indexer
+# attestcoin-indexer
 
 ## Installation
 
@@ -82,10 +82,15 @@ These events are handled in `src/mappings/evmHandlers.ts` and stored in the `Tra
 
 ## Testing
 
-The primary CI job for cc3-indexer is `cc3-indexer-testing:` inside `.github/workflows/ci.yml`.
-It simulates ingestion of source chain(s) and performs various on-chain actions then
-checks whether or not they are represented as expected in cc3-indexer by querying its
-GraphQL interface.
+This repo's CI (`.github/workflows/ci.yml`) runs lint, format, build, the schema type check, a
+Docker build, and a smoke test: it starts a dev chain from the `gluwa/creditcoin3` node image
+named in `.github/node-image`, runs the indexer against it and fails on any error in its logs.
 
-The entry-point for the test suite is `test:cc3-indexer` in `cli/package.json` and the primary test suite
-location is under `cli/src/test/cc3-indexer-tests/`.
+The full handler suite still lives in [creditcoin3](https://github.com/gluwa/creditcoin3):
+job `cc3-indexer-testing` in `.github/workflows/ci.yml` checks out this repo at the ref pinned in
+its `.github/indexer-ref`, performs on-chain actions and checks the results through the GraphQL
+interface. The tests are under `cli/src/test/cc3-indexer-tests/` there.
+
+## Releasing
+
+Push a `v<semver>` tag. The release workflow publishes `gluwa/attestcoin-indexer:<semver>`.

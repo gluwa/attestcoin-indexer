@@ -1,0 +1,39 @@
+---
+name: Release
+
+# A `v<semver>` tag publishes gluwa/attestcoin-indexer:<semver>. Deployments (cc-networks-iac,
+# k8s/charts/creditcoin3-indexer) pick the tag per network.
+"on":
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the image
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          docker build -t "gluwa/attestcoin-indexer:$VERSION" --sbom=true --provenance=mode=max .
+
+      - name: Push the image
+        env:
+          DOCKER_PUSH_USERNAME: ${{ secrets.DOCKER_PUSH_USERNAME }}
+          DOCKER_PUSH_PASSWORD: ${{ secrets.DOCKER_PUSH_PASSWORD }}
+        run: |
+          echo "$DOCKER_PUSH_PASSWORD" | docker login -u "$DOCKER_PUSH_USERNAME" --password-stdin
+          docker push "gluwa/attestcoin-indexer:$VERSION"
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --generate-notes \
+            --notes "Image: \`gluwa/attestcoin-indexer:$VERSION\` · tested against node \`gluwa/creditcoin3:$(cat .github/node-image)\`"

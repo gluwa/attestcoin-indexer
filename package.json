@@ -1,7 +1,7 @@
 {
-    "name": "cc3-indexer",
+    "name": "attestcoin-indexer",
     "version": "1.0.0",
-    "description": "cc3-indexer",
+    "description": "SubQuery indexer for Attestcoin on Creditcoin3",
     "main": "dist/index.js",
     "scripts": {
         "build": "subql codegen && yarn generate-types && subql build",
@@ -18,8 +18,8 @@
         "build:develop": "NODE_ENV=develop subql codegen && NODE_ENV=develop subql build",
         "generate-types": "typechain --target=ethers-v5 --out-dir src/types/chain 'abis/*.json'"
     },
-    "homepage": "https://github.com/gluwa/creditcoin3-next",
-    "repository": "github:gluwa/creditcoin3-next",
+    "homepage": "https://github.com/gluwa/attestcoin-indexer",
+    "repository": "github:gluwa/attestcoin-indexer",
     "files": [
         "dist",
         "schema.graphql",

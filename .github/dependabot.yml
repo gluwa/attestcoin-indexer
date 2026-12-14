@@ -1,0 +1,34 @@
+---
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+    groups:
+      all-dependencies:
+        applies-to: version-updates
+
+  - package-ecosystem: "docker"
+    directories:
+      - "/"
+      - "/postgres"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+    groups:
+      all-dependencies:
+        applies-to: version-updates
+
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    open-pull-requests-limit: 5

@@ -70,6 +70,7 @@ jobs:
           mkdir -p /var/tmp/indexer-smoke
           docker run -d --name cc3-node -p 9944:9944 --entrypoint /bin/creditcoin3-node "$NODE_IMAGE" \
             --chain dev --validator --alice --pruning archive --sealing manual \
+            --node-key d182d503b7dd97e7c055f33438c7717145840fd66b2a055284ee8d768241a463 \
             --unsafe-rpc-external --rpc-cors all
           for _ in $(seq 1 60); do
             curl --silent -H 'Content-Type: application/json' \
@@ -77,6 +78,13 @@ jobs:
               http://127.0.0.1:9944 >/dev/null && break
             sleep 2
           done
+          if ! curl --silent --fail -H 'Content-Type: application/json' \
+              -d '{"id":1,"jsonrpc":"2.0","method":"system_health","params":[]}' \
+              http://127.0.0.1:9944 >/dev/null; then
+            echo "creditcoin3-node did not start" >&2
+            docker logs cc3-node 2>&1 | tail -20
+            exit 1
+          fi
           .github/scripts/seal-blocks.sh 'http://127.0.0.1:9944' 1 >/var/tmp/indexer-smoke/seal-blocks.log 2>&1 &
 
       - name: Start the indexer
@@ -85,6 +93,7 @@ jobs:
           GENESIS_HASH=$(curl --silent -H "Content-Type: application/json" \
             -d '{"id": 1, "jsonrpc": "2.0", "method": "chain_getBlockHash", "params": [0] }' \
             http://127.0.0.1:9944 | jq -r .result)
+          [ -n "$GENESIS_HASH" ] && [ "$GENESIS_HASH" != null ] || { echo "no genesis hash" >&2; exit 1; }
           echo "ENDPOINT=ws://host.docker.internal:9944/" > .env
           echo "CHAIN_ID=$GENESIS_HASH" >> .env
           yarn build
